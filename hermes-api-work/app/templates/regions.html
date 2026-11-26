@@ -1,0 +1,13 @@
+{% extends "index.html" %}
+{% block scripts %}
+{{ super() }}
+<script>
+(function () {
+  'use strict';
+  if (!window.location.search.includes('focus=')) {
+    window.location.replace('/admin/?focus=regions');
+  }
+})();
+</script>
+{% endblock %}
+

@@ -1,0 +1,133 @@
+#cloud-config
+# ---------------------------------------------------------------------------
+# autoinstall.yaml — serveur Hermes (Ubuntu Server 24.04.5 LTS)
+#
+# Ce fichier est destiné à la partition CIDATA de la clé USB :
+#   /Volumes/CIDATA/user-data   (ce fichier)
+#   /Volumes/CIDATA/meta-data   (fichier vide)
+#
+# Les valeurs __ENTRE_DOUBLE_UNDERSCORE__ doivent être remplacées avant
+# gravure. Ne jamais conserver ce fichier rempli dans un dépôt public :
+# il contient le hash du mot de passe administrateur et la clé publique SSH.
+#
+# Boot : GRUB → « Try or Install Ubuntu Server » → e → ajouter « autoinstall »
+# à la fin de la ligne linux, puis F10.
+# ---------------------------------------------------------------------------
+autoinstall:
+  version: 1
+
+  # --- Localisation ---------------------------------------------------------
+  locale: fr_FR.UTF-8
+  keyboard:
+    layout: fr
+  timezone: Europe/Paris
+  updates: security
+
+  # --- Réseau ---------------------------------------------------------------
+  # Remplacer __ETH_IFACE__ par le nom relevé au boot de diagnostic
+  # (ip -br link show). Le serveur de production utilise le filaire ;
+  # le Wi-Fi est configuré plus tard, en secours, par 03_network_tailscale.sh.
+  network:
+    version: 2
+    renderer: networkd
+    ethernets:
+      __ETH_IFACE__:
+        dhcp4: false
+        dhcp6: false
+        addresses:
+          - "__ETH_CIDR__"
+        routes:
+          - to: default
+            via: "__GATEWAY__"
+            metric: 100
+        nameservers:
+          addresses: ["__DNS1__", "__DNS2__"]
+
+  # --- Stockage : GPT classique, sans LVM -----------------------------------
+  # 1 Go EFI + 8 Go swap + reste en ext4 sur /. Pour un disque < 64 Go,
+  # réduire le swap à 4 Go.
+  storage:
+    config:
+      - type: disk
+        id: disk0
+        match:
+          size: largest
+        wipe: superblock
+        ptable: gpt
+
+      - type: partition
+        id: part-efi
+        device: disk0
+        size: 1G
+        flag: boot
+        grub_device: true
+
+      - type: format
+        id: fmt-efi
+        volume: part-efi
+        fstype: fat32
+
+      - type: mount
+        id: mount-efi
+        device: fmt-efi
+        path: /boot/efi
+
+      - type: partition
+        id: part-swap
+        device: disk0
+        size: 8G
+        flag: swap
+
+      - type: format
+        id: fmt-swap
+        volume: part-swap
+        fstype: swap
+
+      - type: mount
+        id: mount-swap
+        device: fmt-swap
+        path: none
+
+      - type: partition
+        id: part-root
+        device: disk0
+        size: -1
+
+      - type: format
+        id: fmt-root
+        volume: part-root
+        fstype: ext4
+
+      - type: mount
+        id: mount-root
+        device: fmt-root
+        path: /
+
+  # --- Compte administrateur ------------------------------------------------
+  identity:
+    hostname: __HOSTNAME__
+    username: __ADMIN_USER__
+    password: "__HASH_ADMIN__"
+    lock_passwd: false
+
+  # --- SSH : clé injectée dès le premier boot -------------------------------
+  # allow-pw: true tant que la clé n'a pas été testée. 02_ssh_keyauth.sh
+  # désactive l'authentification par mot de passe après vérification.
+  ssh:
+    install-server: true
+    allow-pw: true
+    authorized-keys:
+      - "__ADMIN_PUBKEY__"
+
+  # --- Paquets minimaux -----------------------------------------------------
+  # Le reste est installé par 01_base_system.sh, après apt update.
+  packages:
+    - openssh-server
+    - curl
+    - ca-certificates
+
+  # --- Fin d'installation ---------------------------------------------------
+  late-commands:
+    - curtin in-target -- systemctl enable ssh
+    - curtin in-target -- usermod -aG sudo __ADMIN_USER__
+    - curtin in-target -- bash -c 'echo "hermes autoinstall termine" > /var/log/hermes-autoinstall.log'

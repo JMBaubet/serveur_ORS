@@ -1,0 +1,1292 @@
+{% extends "base.html" %}
+{% block title %}hermes admin — administration{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css" />
+<style>
+  .admin-main { max-width: none; }
+  .admin-layout { display: grid; grid-template-columns: 380px minmax(400px, 1fr) 340px; grid-template-rows: minmax(0, 1fr); gap: 1rem; align-items: stretch; height: calc(100vh - 56px - 2rem); min-height: 500px; }
+  @media (max-width: 1200px) { .admin-layout { grid-template-columns: 1fr; grid-template-rows: auto; height: auto; } }
+
+  .section-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--pico-card-background-color, #fff); border: 1px solid var(--pico-muted-border-color, #ddd); border-radius: var(--pico-border-radius); padding: 0.85rem; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .section-card > header { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.65rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--pico-muted-border-color, #eee); }
+  .section-card > header h2 { margin: 0; font-size: 1rem; display: inline-flex; align-items: center; gap: 0.4rem; }
+  .section-card > header h2 .mdi { font-size: 1.15rem; }
+  .section-card > header .counter { font-size: 0.8em; color: var(--pico-muted-color, #666); }
+  .section-card.is-focused { outline: 2px solid var(--pico-primary, #007); outline-offset: 2px; }
+
+  /* Correctif Leaflet Zoom (Pico.css casse les boutons) */
+  .leaflet-bar a,
+  .leaflet-bar a:hover {
+    background-color: var(--pico-card-background-color, #fff) !important;
+    color: var(--pico-color, #222) !important;
+    border-bottom: 1px solid var(--pico-muted-border-color, #ccc) !important;
+    width: 30px !important;
+    height: 30px !important;
+    line-height: 30px !important;
+    display: block !important;
+    text-align: center !important;
+    text-decoration: none !important;
+    font-size: 20px !important;
+    font-family: monospace !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+  }
+  .leaflet-bar a:first-child { border-top-left-radius: 4px; border-top-right-radius: 4px; }
+  .leaflet-bar a:last-child { border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; border-bottom: none !important; }
+
+  .region-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; flex: 1; min-height: 0; overflow-y: auto; padding-right: 0.2rem; }
+  .region-item { padding: 0.6rem 0.7rem; border-radius: var(--pico-border-radius); border-left: 3px solid transparent; background: var(--pico-secondary-background, #f8f8f8); transition: background 0.12s, border-color 0.12s; cursor: default; flex-shrink: 0; }
+  .region-item:hover { background: #eef; border-left-color: var(--pico-primary, #007); }
+  .region-item.is-loading { opacity: 0.6; pointer-events: none; }
+  .region-item-row1 { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.2rem; }
+  .region-item-row1 .name { flex: 1; font-weight: 600; font-size: 0.95em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .region-item-row2 { font-size: 0.78em; color: var(--pico-muted-color, #666); margin-bottom: 0.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .region-item-row3 { display: flex; align-items: center; gap: 0.35rem; font-size: 0.8em; }
+  .region-item-row3 .meta { color: var(--pico-muted-color, #666); display: inline-flex; align-items: center; gap: 0.25rem; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .region-item-row3 .actions { display: flex; gap: 0.3rem; }
+  .region-item-row3 .actions button { padding: 0.2rem 0.4rem; font-size: 0.85em; width: auto; margin: 0; }
+  .region-item-row3 .meta .mdi { font-size: 1rem; }
+  
+  .state-badge { font-size: 0.72em; padding: 0.1rem 0.55rem; border-radius: 999px; white-space: nowrap; font-weight: 600; flex-shrink: 0; }
+  .state-badge.state-absent  { background: #fde2e2; color: #b00020; }
+  .state-badge.state-current { background: #d4f4dd; color: #0a7a3b; }
+  .state-badge.state-stale   { background: #fff3c4; color: #8a6d00; }
+  .state-badge.state-old     { background: #ffe0c2; color: #b25e00; }
+  .state-badge.state-unknown { background: #eee;    color: #666; }
+
+  #map { flex: 1; min-height: 300px; width: 100%; border-radius: var(--pico-border-radius); background: #f0f0f0; z-index: 0; }
+  .legend { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; font-size: 0.78em; margin-top: 0.5rem; color: var(--pico-muted-color, #666); }
+  .legend span { display: inline-flex; align-items: center; gap: 0.3rem; }
+  .legend .dot { width: 10px; height: 10px; border-radius: 50%; }
+  
+  .tree { flex: 1; min-height: 0; overflow: auto; font-size: 0.9em; padding-right: 0.3rem; }
+  .tree details { margin-left: 1rem; }
+  .tree > details { margin-left: 0; }
+  .tree summary { padding: 0.3rem 0.5rem; cursor: pointer; font-weight: 600; border-radius: var(--pico-border-radius); list-style: none; display: flex; align-items: center; gap: 0.3rem; }
+  .tree summary::-webkit-details-marker { display: none; }
+  .tree summary::before { content: "▶"; display: inline-block; font-size: 0.65em; transition: transform 0.15s; color: var(--pico-muted-color, #999); flex-shrink: 0; }
+  .tree details[open] > summary::before { transform: rotate(90deg); }
+  .tree summary:hover { background: var(--pico-secondary-background, #eef); }
+  .tree summary .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree summary .count { font-weight: normal; font-size: 0.8em; color: var(--pico-muted-color, #999); flex-shrink: 0; }
+  .tree summary .actions { display: flex; gap: 0.2rem; flex-shrink: 0; }
+  .tree summary .actions button { padding: 0.1rem 0.35rem; font-size: 0.72em; margin: 0; }
+  
+  .leaf-row { display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.5rem; margin-left: 1.2rem; border-radius: var(--pico-border-radius); border-left: 3px solid transparent; font-size: 0.85em; cursor: default; }
+  .leaf-row:hover, .leaf-row.active { background: #eef; border-left-color: var(--pico-primary, #007); }
+  .leaf-row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .leaf-row .actions { display: flex; gap: 0.25rem; }
+  .leaf-row .actions button { padding: 0.15rem 0.35rem; font-size: 0.8em; margin: 0; }
+  .leaf-row .actions .mdi,
+  .region-item-row3 .actions .mdi,
+  .tree summary .actions .mdi { font-size: 0.9rem; line-height: 1; }
+
+  .flag { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 16px; flex-shrink: 0; }
+  .flag img { width: 22px; height: auto; vertical-align: middle; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,0.12); }
+
+  .filter-bar { flex-shrink: 0; display: flex; gap: 0.35rem; align-items: center; margin-bottom: 0.5rem; }
+  .filter-wrap { position: relative; flex: 1; }
+  .filter-wrap input { padding-left: 2rem; padding-right: 2rem; margin: 0; }
+  .filter-wrap .icon-search, .filter-wrap .icon-reset {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    font-size: 16px; line-height: 1; color: var(--pico-muted-color, #888);
+  }
+  .filter-wrap .icon-search { left: 0.55rem; pointer-events: none; }
+  .filter-wrap .icon-reset { right: 0.45rem; cursor: pointer; }
+  .filter-wrap .icon-reset:hover { color: var(--pico-color); }
+
+  .toolbar-actions { display: flex; gap: 0.3rem; }
+  .toolbar-actions button { padding: 0.3rem 0.5rem; font-size: 0.8em; margin: 0; }
+  .toolbar-actions .mdi { font-size: 1rem; line-height: 1; }
+
+  #global-alert { position: sticky; top: 56px; z-index: 50; margin-bottom: 1rem; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+
+  /* T58 — panneau de progression des téléchargements Geofabrik */
+  .download-panel {
+    margin: 0 0 1rem; padding: 0.7rem 0.9rem;
+    border: 1px solid var(--pico-muted-border-color, #ccc);
+    border-left: 3px solid #0060b0; border-radius: var(--pico-border-radius);
+    background: var(--pico-card-background-color, #fff);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+  }
+  .download-panel[hidden] { display: none; }
+  .download-panel.is-error { border-left-color: #b00020; }
+  .download-panel.is-done { border-left-color: #0a7a3b; }
+  .download-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .download-head strong { font-size: 0.95rem; }
+  .download-actions { display: flex; gap: 0.35rem; }
+  .download-actions button { margin: 0; padding: 0.2rem 0.55rem; font-size: 0.78em; }
+  .download-bar {
+    height: 8px; margin: 0.45rem 0 0.35rem; border-radius: 4px;
+    background: rgba(0,0,0,0.10); overflow: hidden;
+  }
+  .download-bar span {
+    display: block; height: 100%; width: 0; background: #0060b0;
+    border-radius: 4px; transition: width 0.4s ease;
+  }
+  .download-bar.is-stalled span { background: #b25e00; }
+  .download-bar.is-indeterminate span {
+    width: 35% !important; background: linear-gradient(90deg, #0060b0, #7fb6e6, #0060b0);
+    animation: dl-slide 1.4s linear infinite;
+  }
+  .download-panel.is-done .download-bar span { background: #0a7a3b; }
+  .download-panel.is-error .download-bar span { background: #b00020; }
+  @keyframes dl-slide {
+    from { transform: translateX(-100%); }
+    to   { transform: translateX(320%); }
+  }
+  .download-detail { font-size: 0.85em; color: var(--pico-muted-color, #555); }
+  .download-detail .warn { color: #8a4b00; font-weight: 600; }
+  .download-detail .err { color: #b00020; }
+  .empty-state { padding: 2rem 1rem; text-align: center; color: var(--pico-muted-color, #666); font-size: 0.9em; }
+</style>
+{% endblock %}
+{% block content %}
+<div id="global-alert" class="alert" hidden></div>
+<div id="download-panel" class="download-panel" hidden>
+  <div class="download-head">
+    <strong id="download-title">Téléchargement</strong>
+    <div class="download-actions">
+      <button id="download-cancel" class="secondary" hidden>Annuler</button>
+      <button id="download-resume" class="secondary" hidden>Reprendre</button>
+      <button id="download-close" class="secondary outline" hidden>Fermer</button>
+    </div>
+  </div>
+  <div class="download-bar" id="download-bar"><span id="download-bar-fill"></span></div>
+  <div class="download-detail" id="download-detail"></div>
+</div>
+<div class="admin-layout">
+  
+  <section class="section-card" id="section-geofabrik">
+    <header>
+      <h2><i class="mdi mdi-map-search-outline" aria-hidden="true"></i>Catalogue Geofabrik</h2>
+      <span class="counter" id="catalog-counter"></span>
+    </header>
+    <div class="filter-bar">
+      <div class="filter-wrap">
+        <i class="mdi mdi-magnify icon-search" aria-hidden="true"></i>
+        <input type="text" id="country-filter" placeholder="Pays (séparés par virgule) : France, Italie…" autocomplete="off">
+        <i class="mdi mdi-close icon-reset" id="country-filter-reset" aria-hidden="true" style="display:none"></i>
+      </div>
+      <div class="toolbar-actions">
+        <button class="secondary" id="catalog-open-all" title="Tout ouvrir">⊞</button>
+        <button class="secondary" id="catalog-close-all" title="Tout fermer">⊟</button>
+        <button class="secondary" id="catalog-refresh" title="Rafraîchir depuis Geofabrik"><i class="mdi mdi-refresh" aria-hidden="true"></i></button>
+      </div>
+    </div>
+    <div id="catalog-msg" class="hint">Chargement…</div>
+    <div id="catalog-tree" class="tree"></div>
+  </section>
+
+  <section class="section-card" id="section-map">
+    <header><h2><i class="mdi mdi-map-marker" aria-hidden="true"></i>Carte</h2></header>
+    <div id="map"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:#0a7a3b"></span>À jour</span>
+      <span><span class="dot" style="background:#8a6d00"></span>À mettre à jour</span>
+      <span><span class="dot" style="background:#b25e00"></span>Ancien</span>
+    </div>
+  </section>
+
+  <section class="section-card" id="section-regions">
+    <header>
+      <h2><i class="mdi mdi-database" aria-hidden="true"></i>Régions configurées</h2>
+      <span class="counter" id="regions-counter">…</span>
+    </header>
+    <div id="regions-msg" class="hint">Chargement…</div>
+    <ul class="region-list" id="regions-list"></ul>
+  </section>
+
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  const STATE_LABELS = { absent: 'Absent', current: 'À jour', stale: 'À mettre à jour', old: 'Ancien', unknown: '?' };
+  const STATE_CLASSES = { absent: 'state-absent', current: 'state-current', stale: 'state-stale', old: 'state-old', unknown: 'state-unknown' };
+  const STATE_COLORS = { current: '#0a7a3b', stale: '#8a6d00', old: '#b25e00', unknown: '#666' };
+  const NAME_MAP = { 'provence-alpes-cote-dazur': "Provence-Alpes-Côte d'Azur", 'italy-nord-ovest': 'Italie Nord-Ouest', 'monaco': 'Monaco' };
+  const OLD_THRESHOLD_DAYS = 60;
+  const DEFAULT_COUNTRIES = 'France, Italie, Suisse, Espagne';
+  const COUNTRIES_KEY = 'hermes_admin_countries';
+  const MAX_DOWNLOAD_KEY = 'hermes_admin_max_download_mb';
+  const CATALOG_CACHE_TTL_MS = 24 * 3600 * 1000;
+  const DEFAULT_MAX_DOWNLOAD_MB = 500;
+
+  const IDB_NAME = 'hermes_admin';
+  const IDB_STORE = 'catalog';
+  const IDB_VERSION = 1;
+
+  const CONTINENT_NAMES = {
+    africa: 'Afrique', antarctica: 'Antarctique', asia: 'Asie',
+    'australia-oceania': 'Océanie', 'central-america': 'Amérique centrale',
+    europe: 'Europe', 'north-america': 'Amérique du Nord',
+    'south-america': 'Amérique du Sud',
+  };
+  const COUNTRY_ISO = {
+    albania: 'AL', andorra: 'AD', austria: 'AT', belarus: 'BY', belgium: 'BE',
+    'bosnia-herzegovina': 'BA', bulgaria: 'BG', croatia: 'HR', cyprus: 'CY',
+    'czech-republic': 'CZ', denmark: 'DK', estonia: 'EE', finland: 'FI',
+    france: 'FR', germany: 'DE', greece: 'GR', hungary: 'HU', iceland: 'IS',
+    ireland: 'IE', italy: 'IT', kosovo: 'XK', latvia: 'LV', liechtenstein: 'LI',
+    lithuania: 'LT', luxembourg: 'LU', malta: 'MT', moldova: 'MD', monaco: 'MC',
+    montenegro: 'ME', netherlands: 'NL', 'north-macedonia': 'MK', norway: 'NO',
+    poland: 'PL', portugal: 'PT', romania: 'RO', russia: 'RU', serbia: 'RS',
+    slovakia: 'SK', slovenia: 'SI', spain: 'ES', sweden: 'SE', switzerland: 'CH',
+    turkey: 'TR', ukraine: 'UA', 'united-kingdom': 'GB',
+    'united-states': 'US', canada: 'CA', mexico: 'MX', brazil: 'BR', argentina: 'AR',
+    chile: 'CL', colombia: 'CO', peru: 'PE', venezuela: 'VE', ecuador: 'EC',
+    bolivia: 'BO', paraguay: 'PY', uruguay: 'UY', 'costa-rica': 'CR', cuba: 'CU',
+    'dominican-republic': 'DO', guatemala: 'GT', honduras: 'HN', 'el-salvador': 'SV',
+    nicaragua: 'NI', panama: 'PA', 'puerto-rico': 'PR', haiti: 'HT', jamaica: 'JM',
+    china: 'CN', japan: 'JP', india: 'IN', 'south-korea': 'KR', 'north-korea': 'KP',
+    indonesia: 'ID', thailand: 'TH', vietnam: 'VN', philippines: 'PH',
+    malaysia: 'MY', singapore: 'SG', myanmar: 'MM', cambodia: 'KH', laos: 'LA',
+    pakistan: 'PK', bangladesh: 'BD', 'sri-lanka': 'LK', nepal: 'NP', bhutan: 'BT',
+    afghanistan: 'AF', iran: 'IR', iraq: 'IQ', israel: 'IL', jordan: 'JO',
+    lebanon: 'LB', syria: 'SY', 'saudi-arabia': 'SA', 'united-arab-emirates': 'AE',
+    qatar: 'QA', kuwait: 'KW', bahrain: 'BH', oman: 'OM', yemen: 'YE',
+    kazakhstan: 'KZ', uzbekistan: 'UZ', turkmenistan: 'TM', mongolia: 'MN',
+    egypt: 'EG', 'south-africa': 'ZA', morocco: 'MA', algeria: 'DZ', tunisia: 'TN',
+    libya: 'LY', nigeria: 'NG', kenya: 'KE', ethiopia: 'ET', 'ivory-coast': 'CI',
+    ghana: 'GH', senegal: 'SN', cameroon: 'CM', tanzania: 'TZ', uganda: 'UG',
+    angola: 'AO', mozambique: 'MZ', zimbabwe: 'ZW', zambia: 'ZM', botswana: 'BW',
+    namibia: 'NA', madagascar: 'MG', 'democratic-republic-of-the-congo': 'CD',
+    'republic-of-the-congo': 'CG', gabon: 'GA', chad: 'TD', niger: 'NE',
+    mali: 'ML', 'burkina-faso': 'BF', guinea: 'GN', 'guinea-bissau': 'GW',
+    'sierra-leone': 'SL', liberia: 'LR', 'ivory-coast-fr': 'CI',
+    australia: 'AU', 'new-zealand': 'NZ', fiji: 'FJ', 'papua-new-guinea': 'PG',
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  let regions = [];
+  let catalog = null;
+  let regionsByGid = {};
+  let catalogMap = {};
+  let gidsWithChildren = new Set();
+  let tree = null;
+  let map = null;
+  let persistentLayerGroup = null;
+  let currentLayer = null;
+  let currentHoverKey = null;
+  let _intlDisplayNamesFr = null;
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function humanizeId(id) {
+    if (NAME_MAP[id]) return NAME_MAP[id];
+    return id.split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
+  }
+  function flagHtml(gid) {
+    if (!gid) return '🌐';
+    const parts = gid.split('/');
+    const slug = parts[1];
+    const iso = slug ? COUNTRY_ISO[slug] : null;
+    if (!iso) return '🌐';
+    const lower = iso.toLowerCase();
+    return `<img src="https://flagcdn.com/w20/${lower}.png" alt="${esc(iso)}" title="${esc(iso)}" loading="lazy">`;
+  }
+  function formatSize(bytes) {
+    if (bytes == null) return null;
+    const units = ['o', 'Ko', 'Mo', 'Go'];
+    let n = bytes, i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+    return `~${n.toFixed(n >= 10 ? 0 : 1)} ${units[i]}`;
+  }
+  function formatAge(days) {
+    if (days == null) return null;
+    if (days === 0) return "aujourd'hui";
+    return `${days} j`;
+  }
+  function ageDaysFrom(isoStr) {
+    if (!isoStr) return null;
+    const d = new Date(isoStr);
+    if (isNaN(d)) return null;
+    return Math.floor((Date.now() - d.getTime()) / 86400000);
+  }
+  function normalizeKey(s) {
+    return String(s || '').toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[\s_-]+/g, '');
+  }
+  function slugFromPath(region) {
+    if (region && region.path && region.path.length > 0) return region.path[region.path.length - 1];
+    return String((region && (region.name || region.id)) || '')
+      .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+
+  function getNameFr(iso) {
+    if (!iso) return null;
+    try {
+      if (!_intlDisplayNamesFr) _intlDisplayNamesFr = new Intl.DisplayNames(['fr'], { type: 'region' });
+      return _intlDisplayNamesFr.of(iso) || null;
+    } catch (e) { return null; }
+  }
+  function displayNameForPath(path) {
+    if (!path || !path.length) return null;
+    if (path.length === 1) return CONTINENT_NAMES[path[0]] || null;
+    if (path.length === 2) return COUNTRY_ISO[path[1]] ? getNameFr(COUNTRY_ISO[path[1]]) : null;
+    return null;
+  }
+  function displayNameForNode(node) {
+    if (!node.id) return node.name;
+    return displayNameForPath(node.id.split('/')) || node.name;
+  }
+  function countryMatches(countriesSet, path) {
+    const slug = path[1] || path[0];
+    const candidates = [normalizeKey(slug)];
+    const dn = displayNameForPath(path);
+    if (dn) candidates.push(normalizeKey(dn));
+    return candidates.some(c => countriesSet.has(c));
+  }
+  function formatPathTranslated(gid) {
+    if (!gid) return '—';
+    const parts = gid.split('/');
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const subPath = parts.slice(0, i + 1);
+      const translated = displayNameForPath(subPath);
+      if (translated) {
+        out.push(translated);
+      } else {
+        out.push(parts[i].split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(' '));
+      }
+    }
+    return out.join(' · ');
+  }
+
+  function getMaxDownloadMb() {
+    const v = localStorage.getItem(MAX_DOWNLOAD_KEY);
+    const n = parseInt(v, 10);
+    return (!isNaN(n) && n > 0) ? n : DEFAULT_MAX_DOWNLOAD_MB;
+  }
+  function computeGidsWithChildren() {
+    gidsWithChildren = new Set();
+    if (!catalog || !catalog.regions) return;
+    for (const r of catalog.regions) {
+      const parts = r.id.split('/');
+      for (let i = 1; i < parts.length; i++) gidsWithChildren.add(parts.slice(0, i).join('/'));
+    }
+  }
+  function isTooLargeToAdd(region) {
+    const limitBytes = getMaxDownloadMb() * 1024 * 1024;
+    if (region.size != null) return region.size > limitBytes;
+    return gidsWithChildren.has(region.id);
+  }
+
+  function getCountriesRaw() {
+    const v = localStorage.getItem(COUNTRIES_KEY);
+    if (v === null) return DEFAULT_COUNTRIES;
+    return v;
+  }
+  function setCountriesRaw(v) { localStorage.setItem(COUNTRIES_KEY, v || ''); }
+  function parseCountriesSet(raw) {
+    const set = new Set();
+    raw.split(',').forEach(part => {
+      const k = normalizeKey(part.trim());
+      if (k) set.add(k);
+    });
+    return set;
+  }
+
+  function openIDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) { reject(new Error('IndexedDB non disponible')); return; }
+      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function getCatalogCache() {
+    try {
+      const db = await openIDB();
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get('latest');
+      return await new Promise((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    } catch (e) { console.warn('[cache] get failed:', e.message); return null; }
+  }
+  async function setCatalogCache(data) {
+    try {
+      const db = await openIDB();
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put({ ts: Date.now(), data }, 'latest');
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+      return true;
+    } catch (e) { console.warn('[cache] set failed:', e.message); return false; }
+  }
+  async function clearCatalogCache() {
+    try {
+      const db = await openIDB();
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete('latest');
+    } catch (e) { /* ignore */ }
+  }
+
+  const globalAlert = $('global-alert');
+  let alertTimer = null;
+  function showAlert(kind, text, opts) {
+    opts = opts || {};
+    globalAlert.className = 'alert alert-' + kind;
+    globalAlert.textContent = text;
+    globalAlert.hidden = false;
+    if (alertTimer) { clearTimeout(alertTimer); alertTimer = null; }
+    if (kind === 'success' || kind === 'info') {
+      const ms = opts.duration != null ? opts.duration : 5000;
+      if (ms > 0) alertTimer = setTimeout(() => { globalAlert.hidden = true; }, ms);
+    }
+  }
+
+  // --- T58 : suivi des téléchargements Geofabrik -------------------------
+  const DOWNLOAD_ACTIVE_STATUSES = new Set([
+    'queued', 'downloading_pbf', 'verifying_pbf', 'downloading_poly', 'committing',
+  ]);
+  const DOWNLOAD_RESUMABLE_STATUSES = new Set(['interrupted', 'failed', 'cancelled']);
+  let downloadJobId = null;
+  let downloadJobActive = false;
+  let downloadPollTimer = null;
+  let downloadContext = null;
+
+  function formatDuration(seconds) {
+    if (seconds == null || isNaN(seconds)) return null;
+    seconds = Math.max(0, Math.round(seconds));
+    if (seconds < 60) return `${seconds} s`;
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
+    const hours = Math.floor(minutes / 60);
+    return `${hours} h ${String(minutes % 60).padStart(2, '0')} min`;
+  }
+  function formatSpeed(bytesPerSecond) {
+    if (!bytesPerSecond || bytesPerSecond <= 0) return null;
+    return `${formatSize(bytesPerSecond)}/s`;
+  }
+  function apiDetail(body, status) {
+    if (body && typeof body.detail === 'string') return body.detail;
+    if (body && body.detail && typeof body.detail === 'object') {
+      return body.detail.message || JSON.stringify(body.detail);
+    }
+    return `HTTP ${status}`;
+  }
+  function apiJobId(body) {
+    if (body && body.detail && typeof body.detail === 'object') return body.detail.job_id || null;
+    return null;
+  }
+
+  function renderDownloadPanel(job) {
+    const panel = $('download-panel');
+    const active = DOWNLOAD_ACTIVE_STATUSES.has(job.status);
+    downloadJobId = job.job_id;
+    downloadJobActive = active;
+    panel.hidden = false;
+    panel.classList.toggle('is-done', job.status === 'done');
+    panel.classList.toggle('is-error', DOWNLOAD_RESUMABLE_STATUSES.has(job.status));
+    $('download-title').textContent =
+      `${job.action === 'update' ? 'Mise à jour' : 'Ajout'} de ${job.region_id}`;
+
+    const bar = $('download-bar');
+    const fill = $('download-bar-fill');
+    bar.classList.toggle('is-stalled', !!job.stalled);
+    bar.classList.toggle(
+      'is-indeterminate',
+      active && job.percent == null && (job.status === 'downloading_pbf' || job.status === 'downloading_poly')
+    );
+    fill.style.width = job.percent != null
+      ? `${Math.min(100, job.percent)}%`
+      : (job.status === 'done' ? '100%' : '0%');
+
+    const parts = [];
+    if (job.status === 'queued') {
+      parts.push('En attente de démarrage…');
+    } else if (job.status === 'downloading_pbf' || job.status === 'downloading_poly') {
+      const label = job.status === 'downloading_poly' ? 'Contour .poly' : 'Fichier PBF';
+      let line = `${label} : `;
+      if (job.bytes_downloaded) line += formatSize(job.bytes_downloaded);
+      if (job.total_bytes) line += ` / ${formatSize(job.total_bytes)}`;
+      if (job.percent != null) line += ` (${job.percent.toFixed(0)} %)`;
+      if (job.speed_bps) line += ` · ${formatSpeed(job.speed_bps)}`;
+      if (job.eta_s != null) line += ` · reste ~${formatDuration(job.eta_s)}`;
+      parts.push(esc(line));
+    } else if (job.status === 'verifying_pbf') {
+      parts.push('Vérification du fichier PBF (osmium + empreinte MD5)…');
+    } else if (job.status === 'committing') {
+      parts.push('Installation atomique des fichiers et mise à jour de regions.json…');
+    } else if (job.status === 'done') {
+      let line = '✅ Terminé.';
+      const affected = job.result && job.result.affected_datasets;
+      if (Array.isArray(affected) && affected.length) {
+        line += ` Datasets à reconstruire : ${affected.map(d => d.id).join(', ')}.`;
+      }
+      parts.push(esc(line));
+    } else if (job.status === 'failed') {
+      parts.push(`<span class="err">Échec : ${esc(job.error || 'erreur inconnue')}</span>`);
+    } else if (job.status === 'cancelled') {
+      parts.push('Annulé — le fichier partiel est conservé pour une reprise.');
+    } else if (job.status === 'interrupted') {
+      parts.push(`<span class="err">Interrompu : ${esc(job.error || 'service redémarré')}</span>`);
+      parts.push('Le fichier partiel est conservé : cliquez sur « Reprendre ».');
+    }
+    if (job.stalled) {
+      parts.push(
+        `<span class="warn">⚠ Aucune donnée reçue depuis ${job.seconds_since_progress} s ` +
+        `— reprise automatique en cours…</span>`
+      );
+    }
+    if (job.retry_reason) {
+      parts.push(
+        `<span class="warn">Tentative ${job.attempt}/${job.max_attempts} : ` +
+        `${esc(job.retry_reason)}</span>`
+      );
+    }
+    if (job.cancel_requested && active) parts.push('Annulation demandée…');
+    $('download-detail').innerHTML = parts.join('<br>');
+
+    $('download-cancel').hidden = !active;
+    $('download-resume').hidden = !DOWNLOAD_RESUMABLE_STATUSES.has(job.status);
+    $('download-close').hidden = active;
+  }
+
+  function hideDownloadPanel() {
+    if (downloadPollTimer) { clearTimeout(downloadPollTimer); downloadPollTimer = null; }
+    downloadJobId = null;
+    downloadJobActive = false;
+    $('download-panel').hidden = true;
+    restoreDownloadButton();
+  }
+
+  function restoreDownloadButton() {
+    const ctx = downloadContext;
+    downloadContext = null;
+    if (!ctx) return;
+    if (ctx.btn) {
+      ctx.btn.disabled = false;
+      if (ctx.oldHtml != null) ctx.btn.innerHTML = ctx.oldHtml;
+    }
+    if (ctx.li) ctx.li.classList.remove('is-loading');
+  }
+
+  function finishDownload(job) {
+    restoreDownloadButton();
+    if (job.status === 'done') {
+      let msg = `✅ ${job.region_id} ${job.action === 'update' ? 'mis à jour' : 'ajouté'}.`;
+      const affected = job.result && job.result.affected_datasets;
+      if (Array.isArray(affected) && affected.length) {
+        msg += ` Datasets affectés : ${affected.map(d => d.id).join(', ')}.`;
+      }
+      showAlert('success', msg);
+      reloadRegionsOnly();
+      setTimeout(() => { if (downloadJobId === job.job_id) hideDownloadPanel(); }, 20000);
+    } else if (job.status === 'failed') {
+      showAlert('error', 'Erreur : ' + (job.error || 'échec du téléchargement'));
+    } else if (job.status === 'cancelled') {
+      showAlert('info', 'Téléchargement annulé. Le fichier partiel est conservé.');
+    } else if (job.status === 'interrupted') {
+      showAlert('error', job.error || 'Téléchargement interrompu.');
+    }
+  }
+
+  function watchDownloadJob(jobId, ctx) {
+    if (downloadPollTimer) { clearTimeout(downloadPollTimer); downloadPollTimer = null; }
+    downloadJobId = jobId;
+    if (ctx && ctx.btn) downloadContext = ctx;
+    let failures = 0;
+    const tick = async () => {
+      try {
+        const r = await fetch(
+          `/api/v1/regions/downloads/${encodeURIComponent(jobId)}`,
+          { headers: window.hermesAdmin.authHeaders() }
+        );
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(apiDetail(body, r.status));
+        failures = 0;
+        renderDownloadPanel(body);
+        if (DOWNLOAD_ACTIVE_STATUSES.has(body.status)) {
+          downloadPollTimer = setTimeout(tick, body.stalled ? 2000 : 1200);
+        } else {
+          downloadPollTimer = null;
+          finishDownload(body);
+        }
+      } catch (e) {
+        failures += 1;
+        if (failures <= 5) {
+          downloadPollTimer = setTimeout(tick, 2000);
+        } else {
+          downloadPollTimer = null;
+          showAlert('error', 'Suivi du téléchargement interrompu : ' + e.message);
+        }
+      }
+    };
+    tick();
+  }
+
+  async function startRegionDownload(method, url, payload, ctx) {
+    ctx = ctx || {};
+    if (downloadJobActive) {
+      showAlert('info', 'Un téléchargement est déjà en cours dans cette page.');
+      return;
+    }
+    const oldHtml = ctx.btn ? ctx.btn.innerHTML : null;
+    if (ctx.btn) {
+      ctx.btn.disabled = true;
+      ctx.btn.innerHTML = '<span class="spinner"></span>';
+    }
+    if (ctx.li) ctx.li.classList.add('is-loading');
+    downloadContext = Object.assign({}, ctx, { oldHtml });
+    try {
+      const options = { method, headers: Object.assign({}, window.hermesAdmin.authHeaders()) };
+      if (payload != null) {
+        options.headers['Content-Type'] = 'application/json';
+        options.body = JSON.stringify(payload);
+      }
+      const r = await fetch(url, options);
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const err = new Error(apiDetail(body, r.status));
+        err.jobId = apiJobId(body);
+        throw err;
+      }
+      showAlert(
+        'info',
+        `Téléchargement de ${ctx.displayName || ctx.regionId || ''} démarré…`,
+        { duration: 0 }
+      );
+      downloadJobActive = true;
+      watchDownloadJob(body.job_id, ctx);
+    } catch (e) {
+      restoreDownloadButton();
+      if (e.jobId) {
+        showAlert('info', 'Un téléchargement est déjà en cours : suivi du job existant…', { duration: 0 });
+        watchDownloadJob(e.jobId, {});
+      } else {
+        showAlert('error', 'Erreur : ' + e.message);
+      }
+    }
+  }
+
+  async function restoreDownloadState() {
+    try {
+      const r = await fetch(
+        '/api/v1/regions/downloads',
+        { headers: window.hermesAdmin.authHeaders() }
+      );
+      if (!r.ok) return;
+      const jobs = await r.json();
+      if (!Array.isArray(jobs) || !jobs.length) return;
+      const active = jobs.find(j => DOWNLOAD_ACTIVE_STATUSES.has(j.status));
+      if (active) {
+        showAlert('info', `Téléchargement en cours : ${active.region_id}…`, { duration: 0 });
+        watchDownloadJob(active.job_id, {});
+        return;
+      }
+      const interrupted = jobs.find(j => j.status === 'interrupted');
+      if (interrupted) renderDownloadPanel(interrupted);
+    } catch (e) {
+      console.warn('[downloads] restauration impossible:', e.message);
+    }
+  }
+
+  function initMap() {
+    map = L.map('map').setView([45, 5], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 12 }).addTo(map);
+    persistentLayerGroup = L.layerGroup().addTo(map);
+    setTimeout(() => map.invalidateSize(), 100);
+    if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  }
+  function redrawPersistentRegions(fitView) {
+    if (!persistentLayerGroup) return;
+    persistentLayerGroup.clearLayers();
+    const bounds = L.latLngBounds();
+    let count = 0;
+    for (const r of (catalog?.regions || [])) {
+      if (!r.already_added || !r.geometry) continue;
+      const color = STATE_COLORS[r.state] || STATE_COLORS.unknown;
+      try {
+        const layer = L.geoJSON(r.geometry, {
+          style: { color, weight: 2, fillColor: color, fillOpacity: 0.15 },
+        });
+        layer.bindTooltip(r.name || r.path[r.path.length - 1], { sticky: true });
+        layer.addTo(persistentLayerGroup);
+        const b = layer.getBounds();
+        if (b.isValid()) { bounds.extend(b); count++; }
+      } catch (e) { console.warn('render region', r.id, e); }
+    }
+    if (fitView !== false && count > 0 && bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 8 });
+    }
+  }
+  function showGeometryOnMap(geometry, key) {
+    if (!geometry) return;
+    if (currentHoverKey === key) return;
+    currentHoverKey = key;
+    if (currentLayer) { map.removeLayer(currentLayer); currentLayer = null; }
+    try {
+      currentLayer = L.geoJSON(geometry, {
+        style: { color: '#0060b0', weight: 3, fillColor: '#0060b0', fillOpacity: 0.25 },
+      }).addTo(map);
+      const b = currentLayer.getBounds();
+      if (b.isValid()) map.fitBounds(b, { padding: [20, 20], maxZoom: 10 });
+    } catch (e) { console.error(e); }
+  }
+
+  function recomputeCatalogEntry(c) {
+    const reg = regionsByGid[c.id];
+    if (!reg) { c.already_added = false; c.state = 'absent'; c.age_days = null; return; }
+    c.already_added = true;
+    c.age_days = ageDaysFrom(reg.updated_at);
+    let state = 'current';
+    if (c.last_update && reg.updated_at && c.last_update > reg.updated_at) state = 'stale';
+    else if (c.age_days != null && c.age_days >= OLD_THRESHOLD_DAYS) state = 'old';
+    c.state = state;
+  }
+  function recomputeAllCatalog() {
+    if (!catalog || !catalog.regions) return;
+    for (const c of catalog.regions) recomputeCatalogEntry(c);
+  }
+
+  async function fetchRegions() {
+    const r = await fetch('/api/v1/regions', { headers: window.hermesAdmin.authHeaders() });
+    if (!r.ok) throw new Error(`/regions HTTP ${r.status}`);
+    return r.json();
+  }
+  async function fetchCatalog(refresh) {
+    if (!refresh) {
+      const cached = await getCatalogCache();
+      if (cached && (Date.now() - cached.ts) < CATALOG_CACHE_TTL_MS) {
+        console.log('[catalog] cache hit, age:', Math.round((Date.now() - cached.ts) / 1000), 's');
+        return cached.data;
+      }
+    }
+    const url = '/api/v1/geofabrik/regions' + (refresh ? '?refresh=true' : '');
+    const r = await fetch(url, { headers: window.hermesAdmin.authHeaders() });
+    if (!r.ok) {
+      const b = await r.json().catch(() => ({}));
+      throw new Error(b.detail || `/geofabrik/regions HTTP ${r.status}`);
+    }
+    const data = await r.json();
+    await setCatalogCache(data);
+    return data;
+  }
+  function indexRegions() {
+    regionsByGid = {};
+    for (const r of regions) if (r.geofabrik_id) regionsByGid[r.geofabrik_id] = r;
+  }
+  function indexCatalog() {
+    catalogMap = {};
+    for (const c of (catalog.regions || [])) catalogMap[c.id] = c;
+  }
+  function sortRegions() {
+    regions.sort((a, b) => {
+      const ka = (a.geofabrik_id || 'zzz').toLowerCase();
+      const kb = (b.geofabrik_id || 'zzz').toLowerCase();
+      if (ka !== kb) return ka.localeCompare(kb);
+      return (a.id || '').localeCompare(b.id || '');
+    });
+  }
+  async function loadAll(opts) {
+    opts = opts || {};
+    $('regions-msg').textContent = 'Chargement…';
+    $('catalog-msg').textContent = 'Chargement…';
+    try {
+      const [regs, cat] = await Promise.all([fetchRegions(), fetchCatalog(!!opts.refreshCatalog)]);
+      regions = regs;
+      catalog = cat;
+      sortRegions();
+      indexRegions();
+      indexCatalog();
+      computeGidsWithChildren();
+      recomputeAllCatalog();
+      $('regions-msg').textContent = '';
+      $('catalog-msg').textContent = '';
+      renderRegions();
+      renderCatalog();
+      redrawPersistentRegions(true);
+      if (!opts.skipScroll && !opts.refreshCatalog) scrollToEurope();
+    } catch (e) {
+      $('regions-msg').textContent = 'Erreur : ' + e.message;
+      $('catalog-msg').textContent = 'Erreur : ' + e.message;
+      showAlert('error', e.message);
+    }
+  }
+  async function reloadRegionsOnly() {
+    try {
+      const regs = await fetchRegions();
+      regions = regs;
+      sortRegions();
+      indexRegions();
+      recomputeAllCatalog();
+      renderRegions();
+      renderCatalog();
+      redrawPersistentRegions(false);
+    } catch (e) {
+      showAlert('error', 'Rechargement des régions échoué : ' + e.message);
+    }
+  }
+
+  function renderRegions() {
+    const list = $('regions-list');
+    $('regions-counter').textContent = `${regions.length} région(s)`;
+    list.innerHTML = '';
+    if (!regions.length) {
+      list.innerHTML = '<li class="empty-state">Aucune région indexée.</li>';
+      return;
+    }
+    for (const reg of regions) {
+      const gid = reg.geofabrik_id;
+      const catEntry = gid ? catalogMap[gid] : null;
+      const state = catEntry ? catEntry.state : 'unknown';
+      const ageDays = catEntry ? catEntry.age_days : null;
+      const size = catEntry ? catEntry.size : null;
+      const flag = flagHtml(gid);
+      const pathParts = gid ? gid.split('/') : [];
+      const displayName = displayNameForPath(pathParts) || humanizeId(reg.id);
+      const pathStr = formatPathTranslated(gid);
+      const metaBits = [];
+      const sizeStr = size != null ? formatSize(size) : null;
+      const ageStr = ageDays != null ? `maj ${formatAge(ageDays)}` : null;
+      if (sizeStr) metaBits.push(sizeStr);
+      if (ageStr) metaBits.push(ageStr);
+      const metaLine = metaBits.join(' · ');
+      const stateLabel = STATE_LABELS[state] || '?';
+      const stateCls = STATE_CLASSES[state] || 'state-unknown';
+      
+      // Correctif icône contour avec MDI
+      const polyBadge = reg.has_poly 
+        ? `<i class="mdi mdi-map-outline" title="Contour réel (.poly)"></i>` 
+        : `<i class="mdi mdi-square-outline hint" title="Fallback bbox"></i>`;
+
+      const updateDisabled = !gid ? 'disabled title="geofabrik_id manquant — mise à jour impossible"' : '';
+
+      const li = document.createElement('li');
+      li.className = 'region-item';
+      li.dataset.regionId = reg.id;
+      if (gid) li.dataset.geofabrikId = gid;
+      li.innerHTML = `
+        <div class="region-item-row1">
+          <span class="flag">${flag}</span>
+          <span class="name" title="${esc(reg.id)}">${esc(displayName)}</span>
+          <span class="state-badge ${stateCls}">${stateLabel}</span>
+        </div>
+        <div class="region-item-row2" title="${esc(gid || '')}">${esc(pathStr)}</div>
+        <div class="region-item-row3">
+          <span class="meta">${polyBadge}${metaLine ? ' · ' + esc(metaLine) : ''}</span>
+          <span class="actions">
+            <button data-action="update" data-id="${esc(reg.id)}" class="secondary" title="Mettre à jour" ${updateDisabled}><i class="mdi mdi-refresh" aria-hidden="true"></i></button>
+            <button data-action="delete" data-id="${esc(reg.id)}" class="danger" title="Supprimer"><i class="mdi mdi-delete" aria-hidden="true"></i></button>
+          </span>
+        </div>
+      `;
+      li.addEventListener('mouseenter', () => {
+        const cat = gid ? catalogMap[gid] : null;
+        if (cat && cat.geometry) showGeometryOnMap(cat.geometry, 'reg:' + reg.id);
+      });
+      li.querySelectorAll('button[data-action]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.id;
+          if (btn.dataset.action === 'update') updateRegion(id, btn);
+          else deleteRegion(id, btn);
+        });
+      });
+      list.appendChild(li);
+    }
+  }
+
+  function buildTree(catalogRegions) {
+    const root = { id: '', name: '', children: new Map(), region: null };
+    for (const r of catalogRegions) {
+      let node = root;
+      for (let i = 0; i < r.path.length; i++) {
+        const id = r.path.slice(0, i + 1).join('/');
+        if (!node.children.has(id)) node.children.set(id, { id, name: r.path[i], children: new Map(), region: null });
+        node = node.children.get(id);
+      }
+    }
+    for (const r of catalogRegions) {
+      let node = root;
+      for (let i = 0; i < r.path.length; i++) {
+        const id = r.path.slice(0, i + 1).join('/');
+        node = node.children.get(id);
+      }
+      node.region = r; node.name = r.name;
+    }
+    return root;
+  }
+  function countLeaves(node) {
+    let n = node.region ? 1 : 0;
+    for (const c of node.children.values()) n += countLeaves(c);
+    return n;
+  }
+
+  function buildAddButton(region) {
+    const tooLarge = isTooLargeToAdd(region);
+    const limit = getMaxDownloadMb();
+    const hasKids = gidsWithChildren.has(region.id);
+    const slug = slugFromPath(region);
+    const sizeSuffix = region.size != null ? ` (${formatSize(region.size)})` : '';
+    const displayName = displayNameForPath(region.path) || slug;
+    let tip;
+    if (tooLarge) {
+      if (region.size != null) {
+        tip = `disabled title="Taille ${formatSize(region.size)} > limite ${limit} Mo"`;
+      } else if (hasKids) {
+        tip = `disabled title="Région agrégée — ajoutez plutôt une sous-région précise"`;
+      } else {
+        tip = `disabled title="Taille > limite ${limit} Mo"`;
+      }
+    } else {
+      tip = `title="Ajouter « ${esc(displayName)} »${sizeSuffix} — source : ${esc(region.id)}"`;
+    }
+    return `<button data-action="add" data-gid="${esc(region.id)}" data-slug="${esc(slug)}" class="secondary" ${tip}><i class="mdi mdi-download" aria-hidden="true"></i></button>`;
+  }
+
+  function renderStateAndAction(region) {
+    const stateLabel = STATE_LABELS[region.state] || '?';
+    const stateCls = STATE_CLASSES[region.state] || 'state-unknown';
+    let actionBtn;
+    if (region.already_added) {
+      const reg = regionsByGid[region.id];
+      actionBtn = reg
+        ? `<button data-action="update" data-local-id="${esc(reg.id)}" data-gid="${esc(region.id)}" class="secondary" title="Mettre à jour"><i class="mdi mdi-refresh" aria-hidden="true"></i></button>`
+        : `<em class="hint" title="id local introuvable">⚠️</em>`;
+    } else {
+      actionBtn = buildAddButton(region);
+    }
+    return `<span class="state-badge ${stateCls}">${stateLabel}</span><span class="actions">${actionBtn}</span>`;
+  }
+
+  function renderLeaf(r) {
+    const stateLabel = STATE_LABELS[r.state] || '?';
+    const stateCls = STATE_CLASSES[r.state] || 'state-unknown';
+    const flag = flagHtml(r.id);
+    const displayName = displayNameForPath(r.path) || r.name || r.path[r.path.length - 1];
+    let actions;
+    if (r.already_added) {
+      const reg = regionsByGid[r.id];
+      actions = reg
+        ? `<button data-action="update" data-local-id="${esc(reg.id)}" data-gid="${esc(r.id)}" class="secondary" title="Mettre à jour"><i class="mdi mdi-refresh" aria-hidden="true"></i></button>`
+        : `<em class="hint" title="id local introuvable">⚠️</em>`;
+    } else {
+      actions = buildAddButton(r);
+    }
+    return `<div class="leaf-row" data-node-id="${esc(r.id)}" data-region-id="${esc(r.id)}" data-gid="${esc(r.id)}">
+      <span class="flag">${flag}</span>
+      <span class="label" title="${esc(r.id)}">${esc(displayName)}</span>
+      <span class="state-badge ${stateCls}">${stateLabel}</span>
+      <span class="actions">${actions}</span>
+    </div>`;
+  }
+
+  function renderTreeNode(node, depth) {
+    const kids = [...node.children.values()].sort((a, b) => {
+      const na = displayNameForNode(a), nb = displayNameForNode(b);
+      return na.localeCompare(nb, 'fr');
+    });
+    const openAttr = depth <= 1 ? 'open' : '';
+    if (kids.length === 0 && node.region) return renderLeaf(node.region);
+    if (kids.length === 0) return '';
+    const total = countLeaves(node) - (node.region ? 1 : 0);
+    const regionBits = node.region ? renderStateAndAction(node.region) : '';
+    const displayName = displayNameForNode(node);
+    const titleAttr = displayName !== node.name ? ` title="${esc(node.name)}"` : '';
+    return `<details ${openAttr} data-node-id="${esc(node.id)}">
+      <summary><span class="label"${titleAttr}>${esc(displayName)}</span>${regionBits}<span class="count">${total}</span></summary>
+      ${kids.map(k => renderTreeNode(k, depth + 1)).join('')}
+    </details>`;
+  }
+
+  function renderCatalog() {
+    const data = catalog && catalog.regions ? catalog.regions : [];
+    const container = $('catalog-tree');
+    $('catalog-counter').textContent = `${data.length} région(s)`;
+    if (!data.length) {
+      container.innerHTML = '<div class="empty-state">Aucune région dans le catalogue.</div>';
+      return;
+    }
+    tree = buildTree(data);
+    applyFilter();
+  }
+
+  function bindCatalogActions() {
+    document.querySelectorAll('#catalog-tree .leaf-row').forEach(row => {
+      const gid = row.dataset.gid;
+      row.addEventListener('mouseenter', () => {
+        document.querySelectorAll('#catalog-tree .leaf-row.active').forEach(el => el.classList.remove('active'));
+        row.classList.add('active');
+        const r = catalogMap[gid];
+        if (r && r.geometry) showGeometryOnMap(r.geometry, 'cat:' + gid);
+      });
+    });
+    document.querySelectorAll('#catalog-tree details').forEach(d => {
+      const gid = d.dataset.nodeId;
+      const summary = d.querySelector(':scope > summary');
+      if (summary) {
+        summary.addEventListener('mouseenter', () => {
+          const r = catalogMap[gid];
+          if (r && r.geometry) showGeometryOnMap(r.geometry, 'cat:' + gid);
+        });
+      }
+      d.addEventListener('toggle', () => { void d.offsetHeight; }, { passive: true });
+    });
+    document.querySelectorAll('#catalog-tree button[data-action]').forEach(btn => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); handleCatalogAction(e); });
+    });
+  }
+
+  async function handleCatalogAction(e) {
+    const btn = e.currentTarget;
+    const action = btn.dataset.action;
+
+    if (action === 'update') {
+      const localId = btn.dataset.localId, gid = btn.dataset.gid;
+      const cat = catalogMap[gid];
+      const sizeInfo = cat && cat.size != null ? ` (${formatSize(cat.size)})` : '';
+      const displayName = cat ? (displayNameForPath(cat.path) || cat.name || localId) : localId;
+      if (!confirm(
+        `Mettre à jour « ${displayName} » (ID : ${localId})${sizeInfo} ?\n\n` +
+        `Source : ${gid}\n` +
+        `Cela peut prendre plusieurs minutes.`
+      )) return;
+      await doUpdateRegion(localId, btn);
+
+    } else if (action === 'add') {
+      const gid = btn.dataset.gid;
+      const region = catalogMap[gid];
+      if (!region) { showAlert('error', 'Région introuvable dans le catalogue'); return; }
+      const localId = btn.dataset.slug || slugFromPath(region);
+      const sizeInfo = region.size != null ? ` (${formatSize(region.size)})` : '';
+      const displayName = displayNameForPath(region.path) || region.name || localId;
+      if (!confirm(
+        `Ajouter « ${displayName} » (ID : ${localId})${sizeInfo} ?\n\n` +
+        `Source : ${gid}\n` +
+        `Cela peut prendre plusieurs minutes.` +
+        (region.size == null ? `\n\nLa taille exacte n'est pas pré-chargée. Si la région est très grande, l'ajout peut échouer.` : '')
+      )) return;
+      await startRegionDownload(
+        'POST',
+        '/api/v1/regions',
+        { id: localId, geofabrik_id: gid },
+        { btn, li: btn.closest('.leaf-row'), regionId: localId, displayName }
+      );
+    }
+  }
+
+  async function updateRegion(id, btn) {
+    const reg = regions.find(r => r.id === id);
+    const gid = reg ? reg.geofabrik_id : null;
+    const cat = gid ? catalogMap[gid] : null;
+    const sizeInfo = cat && cat.size != null ? ` (${formatSize(cat.size)})` : '';
+    const displayName = cat ? (displayNameForPath(cat.path) || cat.name || id) : id;
+    if (!confirm(
+      `Re-télécharger la région « ${displayName} » (ID : ${id})${sizeInfo} ?\n\n` +
+      `Source : ${gid || '(inconnue)'}\n` +
+      `Cela peut prendre plusieurs minutes.\n` +
+      `Les datasets qui utilisent cette région passeront à « à mettre à jour ».`
+    )) return;
+    await doUpdateRegion(id, btn);
+  }
+  async function doUpdateRegion(id, btn) {
+    const li = btn.closest('.region-item') || btn.closest('.leaf-row');
+    const reg = regions.find(r => r.id === id);
+    const gid = reg ? reg.geofabrik_id : null;
+    const cat = gid ? catalogMap[gid] : null;
+    const displayName = cat ? (displayNameForPath(cat.path) || cat.name || id) : id;
+    await startRegionDownload(
+      'PUT',
+      `/api/v1/regions/${encodeURIComponent(id)}`,
+      null,
+      { btn, li, regionId: id, displayName }
+    );
+  }
+  async function deleteRegion(id, btn) {
+    if (!confirm(`Supprimer la région « ${id} » ?\n\nLes fichiers .osm.pbf et .poly seront supprimés.\nLes datasets existants resteront fonctionnels mais deviendront « à mettre à jour ».`)) return;
+    const li = btn.closest('.region-item');
+    const oldHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>';
+    if (li) li.classList.add('is-loading');
+    showAlert('info', `Suppression de ${id}…`, { duration: 0 });
+    try {
+      const r = await fetch(`/api/v1/regions/${encodeURIComponent(id)}`, { method: 'DELETE', headers: window.hermesAdmin.authHeaders() });
+      if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(apiDetail(b, r.status)); }
+      showAlert('success', `✅ ${id} supprimé.`);
+      await reloadRegionsOnly();
+    } catch (e) {
+      showAlert('error', 'Erreur : ' + e.message);
+      btn.disabled = false;
+      btn.innerHTML = oldHtml;
+      if (li) li.classList.remove('is-loading');
+    }
+  }
+
+  let filterTimer = null;
+
+  function buildFilteredTree(node, countries) {
+    if (!node.id) {
+      const kids = new Map();
+      for (const [id, child] of node.children) {
+        const fc = buildFilteredTree(child, countries);
+        if (fc) kids.set(id, fc);
+      }
+      return kids.size ? { ...node, children: kids } : null;
+    }
+    const path = node.id.split('/');
+    if (countryMatches(countries, path)) return node;
+    const kids = new Map();
+    for (const [id, child] of node.children) {
+      const fc = buildFilteredTree(child, countries);
+      if (fc) kids.set(id, fc);
+    }
+    if (kids.size === 0) return null;
+    return { ...node, children: kids };
+  }
+
+  function applyFilter() {
+    if (!catalog || !tree) return;
+    const raw = $('country-filter').value;
+    const countries = parseCountriesSet(raw);
+    $('country-filter-reset').style.display = (raw.trim() === '') ? 'none' : '';
+
+    const container = $('catalog-tree');
+    const scrollTop = container.scrollTop;
+
+    if (countries.size === 0) {
+      container.innerHTML = renderTreeNode(tree, 0);
+      bindCatalogActions();
+      $('catalog-counter').textContent = `${catalog.regions.length} région(s)`;
+      container.scrollTop = scrollTop;
+      return;
+    }
+
+    const filtered = buildFilteredTree(tree, countries);
+    if (!filtered) {
+      container.innerHTML = '<div class="empty-state">Aucun pays ne correspond.</div>';
+      $('catalog-counter').textContent = `0 / ${catalog.regions.length}`;
+      return;
+    }
+
+    container.innerHTML = renderTreeNode(filtered, 0);
+    void container.offsetHeight;
+    bindCatalogActions();
+
+    let matches = 0;
+    for (const r of catalog.regions) {
+      if (countryMatches(countries, r.path)) matches++;
+    }
+    $('catalog-counter').textContent = `${matches} / ${catalog.regions.length}`;
+    container.scrollTop = scrollTop;
+  }
+
+  function scrollToEurope() {
+    const container = $('catalog-tree');
+    const europe = container.querySelector('details[data-node-id="europe"]');
+    if (!europe) return;
+    europe.open = true;
+    const containerRect = container.getBoundingClientRect();
+    const europeRect = europe.getBoundingClientRect();
+    container.scrollTop += europeRect.top - containerRect.top - 4;
+  }
+
+  function applyFocus() {
+    const params = new URLSearchParams(window.location.search);
+    const focus = params.get('focus');
+    if (!focus) return;
+    const target = focus === 'regions' ? $('section-regions') : focus === 'geofabrik' ? $('section-geofabrik') : null;
+    if (!target) return;
+    target.classList.add('is-focused');
+    setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+    setTimeout(() => target.classList.remove('is-focused'), 2500);
+  }
+
+  initMap();
+
+  const initialCountries = getCountriesRaw();
+  $('country-filter').value = initialCountries;
+  if (localStorage.getItem(COUNTRIES_KEY) === null) setCountriesRaw(DEFAULT_COUNTRIES);
+
+  $('catalog-refresh').addEventListener('click', async () => {
+    showAlert('info', 'Rafraîchissement du catalogue Geofabrik…', { duration: 0 });
+    await clearCatalogCache();
+    loadAll({ refreshCatalog: true, skipScroll: true });
+  });
+  $('catalog-open-all').addEventListener('click', () => {
+    document.querySelectorAll('#catalog-tree details').forEach(d => d.open = true);
+  });
+  $('catalog-close-all').addEventListener('click', () => {
+    document.querySelectorAll('#catalog-tree details').forEach(d => d.open = false);
+  });
+  $('country-filter').addEventListener('input', () => {
+    if (filterTimer) clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => {
+      setCountriesRaw($('country-filter').value);
+      applyFilter();
+    }, 250);
+  });
+  $('country-filter-reset').addEventListener('click', () => {
+    $('country-filter').value = '';
+    setCountriesRaw('');
+    applyFilter();
+  });
+
+  // T58 — actions du panneau de téléchargement
+  $('download-cancel').addEventListener('click', async () => {
+    if (!downloadJobId) return;
+    try {
+      const r = await fetch(
+        `/api/v1/regions/downloads/${encodeURIComponent(downloadJobId)}/cancel`,
+        { method: 'POST', headers: window.hermesAdmin.authHeaders() }
+      );
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(apiDetail(body, r.status));
+      renderDownloadPanel(body);
+      showAlert('info', 'Annulation demandée — le fichier partiel sera conservé.', { duration: 0 });
+    } catch (e) {
+      showAlert('error', 'Erreur : ' + e.message);
+    }
+  });
+  $('download-resume').addEventListener('click', async () => {
+    if (!downloadJobId) return;
+    try {
+      const r = await fetch(
+        `/api/v1/regions/downloads/${encodeURIComponent(downloadJobId)}/resume`,
+        { method: 'POST', headers: window.hermesAdmin.authHeaders() }
+      );
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(apiDetail(body, r.status));
+      showAlert('info', 'Reprise du téléchargement…', { duration: 0 });
+      watchDownloadJob(body.job_id, {});
+    } catch (e) {
+      showAlert('error', 'Erreur : ' + e.message);
+    }
+  });
+  $('download-close').addEventListener('click', hideDownloadPanel);
+
+  window.addEventListener('hermes:token-changed', () => loadAll());
+
+  if (window.hermesAdmin.getToken()) {
+    loadAll();
+    applyFocus();
+    restoreDownloadState();
+  }
+})();
+</script>
+{% endblock %}
+

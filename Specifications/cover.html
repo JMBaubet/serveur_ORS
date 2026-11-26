@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;900&display=swap" rel="stylesheet">
+<style>
+  @page { size: 794px 1123px; margin: 0; }
+  :root {
+    /* Cascade palette (design_engine palette-cascade, intent cold, seed 7) */
+    --c-bg: #eff0f1;
+    --c-accent: #3681a6;
+    --c-text: #1a1b1c;
+    --c-muted: #6f7578;
+    --c-mid: #334650;
+    --c-surface: #e4e7e8;
+  }
+  html, body {
+    margin: 0; padding: 0; width: 794px; height: 1123px;
+    background: var(--c-bg); color: var(--c-text);
+    font-family: 'Inter', 'FreeSans', 'Liberation Sans', sans-serif;
+  }
+  @media screen {
+    html { height: auto; display: flex; justify-content: center; min-height: 100vh; background: var(--c-bg); }
+    body { transform-origin: top center; scale: min(1, calc(100vw / 794), calc(100vh / 1123)); margin: 0 auto; box-shadow: 0 0 60px rgba(0,0,0,0.18); }
+  }
+  .cover { width: 794px; height: 1123px; position: relative; border: none; outline: none; box-shadow: none; }
+
+  /* Layer 1 - fond : grille discrete (2-3 %), clippee */
+  .cover-layer-1 {
+    position: absolute; inset: 0; overflow: hidden; z-index: 1;
+    background-image:
+      linear-gradient(to right, rgba(51,70,80,0.03) 0.5px, transparent 0.5px),
+      linear-gradient(to bottom, rgba(51,70,80,0.03) 0.5px, transparent 0.5px);
+    background-size: 50px 50px;
+  }
+
+  /* Layer 2 - structure : ligne d'ancrage verticale epaisse */
+  .cover-layer-2 { position: absolute; inset: 0; z-index: 2; }
+  .anchor-line {
+    position: absolute; left: 95px; top: 112px;
+    width: 8px; height: 899px;
+    background: var(--c-mid);
+  }
+
+  /* Layer 3 - contenu */
+  .cover-layer-3 { position: absolute; inset: 0; z-index: 3; }
+  .kicker {
+    position: absolute; left: 175px; top: 168px;
+    font-size: 16px; font-weight: 400; letter-spacing: 3px;
+    text-transform: uppercase; color: var(--c-muted); opacity: 0.75;
+  }
+  .hero {
+    position: absolute; left: 175px; top: 300px;
+    font-size: 72px; font-weight: 900; line-height: 1.15;
+    color: var(--c-text); max-width: 508px;
+  }
+  .hero .accent-word { color: var(--c-accent); }
+  .summary {
+    position: absolute; left: 175px; top: 561px;
+    max-width: 476px; font-size: 17px; font-weight: 400;
+    line-height: 1.6; color: var(--c-text); opacity: 0.85;
+  }
+  .meta {
+    position: absolute; left: 175px; top: 842px;
+  }
+  .meta .m1 { font-size: 18px; font-weight: 600; color: var(--c-mid); margin-bottom: 10px; }
+  .meta .m2 { font-size: 15px; font-weight: 400; color: var(--c-muted); }
+  .footer-line {
+    position: absolute; left: 175px; top: 1033px;
+    font-size: 14px; font-weight: 400; letter-spacing: 3px;
+    text-transform: uppercase; color: var(--c-muted); opacity: 0.6;
+  }
+</style>
+</head>
+<body>
+  <div class="cover">
+    <div class="cover-layer-1"></div>
+    <div class="cover-layer-2">
+      <div class="anchor-line"></div>
+    </div>
+    <div class="cover-layer-3">
+      <div class="kicker">Recommandation d'architecture</div>
+      <div class="hero">Serveur OSM<br>local</div>
+      <div class="summary">
+        Analyse des traces GPX — communes traversées, tunnels, altimétrie —,
+        routage vélo de route et automobile, routes interdites aux cyclistes,
+        accès distant sécurisé et veille automatique : une architecture légère
+        et 100 % locale, dimensionnée pour un Mac mini 2011.
+      </div>
+      <div class="meta">
+        <div class="m1">Valhalla · PostGIS · Docker Compose · Tailscale</div>
+        <div class="m2">Mac mini 2011 · Debian 13 · 12 à 16 Go RAM · 512 Go SSD</div>
+      </div>
+      <div class="footer-line">Rapport technique · Octobre 2026</div>
+    </div>
+  </div>
+</body>
+</html>

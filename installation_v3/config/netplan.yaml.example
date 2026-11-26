@@ -1,0 +1,44 @@
+# /etc/netplan/99-hermes.yaml
+# ---------------------------------------------------------------------------
+# Configuration réseau du serveur Hermes.
+# Remplacer __ETH_IFACE__, __ETH_CIDR__, __GATEWAY__, __DNS1__, __DNS2__
+# par les valeurs du site. Le fichier est généré par 03_network_tailscale.sh.
+#
+# IMPORTANT :
+#   - les métriques sont obligatoires si Ethernet et Wi-Fi coexistent ;
+#   - le fichier doit être en mode 600 (mot de passe Wi-Fi en clair) ;
+#   - ne pas laisser deux fichiers Netplan déclarer la même route par défaut.
+# ---------------------------------------------------------------------------
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    __ETH_IFACE__:
+      dhcp4: false
+      dhcp6: false
+      addresses:
+        - "__ETH_CIDR__"
+      routes:
+        - to: default
+          via: "__GATEWAY__"
+          metric: 100
+      nameservers:
+        addresses: ["__DNS1__", "__DNS2__"]
+        search: []
+
+  # Bloc Wi-Fi optionnel : décommenter et compléter si WITH_WIFI=1.
+  # wifis:
+  #   __WIFI_IFACE__:
+  #     dhcp4: false
+  #     dhcp6: false
+  #     addresses:
+  #       - "__WIFI_CIDR__"
+  #     routes:
+  #       - to: default
+  #         via: "__GATEWAY__"
+  #         metric: 600
+  #     nameservers:
+  #       addresses: ["__DNS1__", "__DNS2__"]
+  #     access-points:
+  #       "__WIFI_SSID__":
+  #         password: "__WIFI_PASS__"

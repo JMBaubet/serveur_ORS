@@ -1,0 +1,43 @@
+# /etc/hermes/hermes.conf
+# ---------------------------------------------------------------------------
+# Configuration unifiée de hermes-api, d'ORS et du service de veille.
+# Format KEY=VALUE (lisible par systemd EnvironmentFile et par app/config.py).
+# Propriétaire : root:hermes-api, mode 640.
+#
+# Les valeurs __DOUBLE_UNDERSCORE__ sont remplacées par 06_hermes_api_admin.sh.
+# ---------------------------------------------------------------------------
+
+# --- Chemins de données -----------------------------------------------------
+DATASETS_DIR=/srv/hermes/datasets
+PBF_DIR=/srv/hermes/pbf
+LOGS_DIR=/srv/hermes/logs
+POLYGONS_DIR=/srv/hermes/polygons
+
+# --- ORS --------------------------------------------------------------------
+ORS_BASE_URL=http://127.0.0.1:8002/ors
+ORS_PORT=8002
+ORS_JAVA_XMX=__ORS_JAVA_XMX__
+
+# --- API --------------------------------------------------------------------
+API_HOST=__API_HOST__
+API_PORT=__API_PORT__
+ADMIN_TOKEN=__ADMIN_TOKEN__
+
+# --- Timeouts de construction ----------------------------------------------
+BUILD_TIMEOUT_S=2700
+AUX_MM_PREPARE_TIMEOUT_S=1800
+MAX_DATASET_REGIONS=4
+MAX_DATASET_AREA_KM2=50000
+MAX_DATASET_ZONES=100
+
+# --- Téléchargements Geofabrik ---------------------------------------------
+GEOFABRIK_CONNECT_TIMEOUT_S=15
+GEOFABRIK_READ_TIMEOUT_S=60
+GEOFABRIK_ATTEMPT_TIMEOUT_S=1800
+GEOFABRIK_MAX_ATTEMPTS=6
+GEOFABRIK_RETRY_BASE_S=5
+GEOFABRIK_RETRY_MAX_S=60
+
+# --- Veille -----------------------------------------------------------------
+# Lu par /opt/hermes-api/scripts/hermes-idle-check.sh.
+IDLE_GRACE_MINUTES=__IDLE_GRACE_MINUTES__

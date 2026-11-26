@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}hermes admin{% endblock %}</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.0.6/css/pico.min.css">
+  <style>
+    :root {
+      --pico-font-size: 87.5%;
+      --pico-form-element-spacing-vertical: 0.5rem;
+      --pico-form-element-spacing-horizontal: 0.75rem;
+      --pico-border-radius: 0.375rem;
+      --pico-spacing: 0.75rem;
+      --pico-typography-spacing-vertical: 0.75rem;
+      --pico-line-height: 1.4;
+      --pico-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --pico-font-family-monospace: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+
+    .admin-header {
+      position: sticky; top: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 1rem; padding: 0.5rem 1rem;
+      background: var(--pico-card-background-color, #fff);
+      border-bottom: 1px solid var(--pico-muted-border-color, #ddd);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .admin-header-brand { display: flex; align-items: center; gap: 1rem; }
+    .admin-header-brand > a {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      text-decoration: none; color: var(--pico-color);
+      padding: 0.25rem 0.5rem; border-radius: var(--pico-border-radius);
+      font-weight: bold; font-size: 1rem; letter-spacing: 0.02em;
+    }
+    .admin-header-brand > a:hover { background: var(--pico-secondary-background, #eef); }
+    .admin-header-brand > a svg { width: 20px; height: 20px; }
+
+    .admin-header-actions { display: flex; align-items: center; gap: 0.5rem; }
+    .admin-header-actions button {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 2rem; height: 2rem; padding: 0; margin: 0;
+      border-radius: var(--pico-border-radius);
+    }
+    .admin-header-actions button svg { width: 18px; height: 18px; }
+
+    .token-status {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      font-size: 0.8rem; padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      background: var(--pico-secondary-background, #eee);
+      color: var(--pico-muted-color, #666);
+    }
+    .token-status::before {
+      content: ""; display: inline-block; width: 8px; height: 8px;
+      border-radius: 50%; background: currentColor;
+    }
+    .token-status.is-ok { background: #d4f4dd; color: #0a7a3b; }
+    .token-status.is-ko { background: #fde2e2; color: #b00020; }
+
+    .admin-main {
+      flex: 1; width: 100%;
+      padding: 1rem;
+      max-width: 1600px; margin: 0 auto;
+    }
+
+    .token-overlay {
+      position: fixed; inset: 0; z-index: 200;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.4);
+      backdrop-filter: blur(3px);
+    }
+    .token-overlay[hidden] { display: none; }
+    .token-overlay-card {
+      background: var(--pico-card-background-color, #fff);
+      padding: 2rem 2.5rem; border-radius: var(--pico-border-radius);
+      text-align: center; max-width: 420px;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.25);
+    }
+    .token-overlay-card h2 { margin-top: 0; font-size: 1.1rem; }
+    .token-overlay-card p { margin: 0.5rem 0 1rem; font-size: 0.9rem; color: var(--pico-muted-color, #666); }
+
+    dialog#token-dialog { max-width: 460px; }
+    dialog#token-dialog article { margin: 0; }
+    dialog#token-dialog header { display: flex; align-items: center; justify-content: space-between; }
+    dialog#token-dialog #token-error { color: #b00020; font-size: 0.85rem; min-height: 1.2em; }
+
+    .hint { color: var(--pico-muted-color, #666); font-size: 0.9em; }
+    .error { color: #b00020; }
+    .success { color: #0a7a3b; }
+
+    .spinner {
+      display: inline-block; width: 1em; height: 1em;
+      border: 2px solid currentColor; border-right-color: transparent;
+      border-radius: 50%; vertical-align: -0.15em;
+      animation: spin 0.7s linear infinite;
+    }
+    .spinner[hidden] { display: none; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .alert {
+      padding: 0.65rem 0.9rem; border-radius: var(--pico-border-radius);
+      margin: 0.5rem 0; font-size: 0.9rem;
+      display: flex; align-items: flex-start; gap: 0.5rem;
+    }
+    .alert[hidden] { display: none; }
+    .alert svg { flex-shrink: 0; width: 18px; height: 18px; margin-top: 1px; }
+    .alert-success { background: #d4f4dd; color: #0a4a25; border-left: 3px solid #0a7a3b; }
+    .alert-error   { background: #fde2e2; color: #6b0012; border-left: 3px solid #b00020; }
+    .alert-info    { background: #e3f0fb; color: #0a3a6b; border-left: 3px solid #0060b0; }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body>
+
+  <header class="admin-header">
+    <div class="admin-header-brand">
+      <a href="/admin/" title="Retour à l'accueil">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12,3C7.58,3 4,4.79 4,7C4,9.21 7.58,11 12,11C16.42,11 20,9.21 20,7C20,4.79 16.42,3 12,3M4,9V12C4,14.21 7.58,16 12,16C16.42,16 20,14.21 20,12V9C20,11.21 16.42,13 12,13C7.58,13 4,11.21 4,9M4,14V17C4,19.21 7.58,21 12,21C16.42,21 20,19.21 20,17V14C20,16.21 16.42,18 12,18C7.58,18 4,16.21 4,14Z"/></svg>
+        hermes admin
+      </a>
+    </div>
+    <div class="admin-header-actions">
+      <span id="token-status" class="token-status" title="État du token admin">…</span>
+      <button id="btn-change-token" class="outline secondary" title="Changer le token" aria-label="Changer le token">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7,14A2,2 0 0,1 5,12A2,2 0 0,1 7,10A2,2 0 0,1 9,12A2,2 0 0,1 7,14M12.65,10C11.83,7.67 9.61,6 7,6A6,6 0 0,0 1,12A6,6 0 0,0 7,18C9.61,18 11.83,16.33 12.65,14H17V18H21V14H23V10H12.65Z"/></svg>
+      </button>
+      <button id="btn-logout" class="outline secondary" title="Déconnexion" aria-label="Déconnexion">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16,17V14H9V10H16V7L21,12L16,17M14,2A2,2 0 0,1 16,4V6H14V4H5V20H14V18H16V20A2,2 0 0,1 14,22H5A2,2 0 0,1 3,20V4A2,2 0 0,1 5,2H14Z"/></svg>
+      </button>
+      <button id="btn-theme" class="outline secondary" title="Thème : auto" aria-label="Changer le thème">
+        <svg id="icon-theme" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,2L14.39,5.42C13.65,5.15 12.84,5 12,5C11.16,5 10.35,5.15 9.61,5.42L12,2M3.34,7L7.5,6.65C6.9,7.16 6.36,7.78 5.94,8.5C5.5,9.24 5.25,10 5.11,10.79L3.34,7M20.65,7L18.88,10.79C18.74,10 18.47,9.23 18.05,8.5C17.63,7.78 17.1,7.15 16.5,6.64L20.65,7M12.71,20.8L10.32,17.36C11.05,17.63 11.86,17.8 12.7,17.8C13.54,17.8 14.35,17.63 15.09,17.36L12.71,20.8M3.34,17L5.11,13.21C5.25,14 5.5,14.76 5.94,15.5C6.36,16.22 6.9,16.84 7.5,17.35L3.34,17M20.65,17L16.5,17.35C17.1,16.84 17.63,16.22 18.05,15.5C18.47,14.76 18.74,14 18.88,13.21L20.65,17Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="admin-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <div id="token-overlay" class="token-overlay" hidden>
+    <div class="token-overlay-card" role="alertdialog" aria-labelledby="token-overlay-title">
+      <h2 id="token-overlay-title">Token admin requis</h2>
+      <p>Cette interface protège les actions d'administration. Renseignez le token <code>ADMIN_TOKEN</code> (voir <code>hermes.conf</code>).</p>
+      <button id="btn-open-token">Configurer le token</button>
+    </div>
+  </div>
+
+  <dialog id="token-dialog">
+    <article>
+      <header>
+        <h3 style="margin:0">Token admin</h3>
+        <button id="btn-close-token" class="outline secondary" aria-label="Fermer" style="width:2rem;height:2rem;padding:0;display:inline-flex;align-items:center;justify-content:center">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg>
+        </button>
+      </header>
+      <p class="hint">Le token est stocké dans <code>localStorage.hermes_admin_token</code> de ce navigateur et envoyé via le header <code>X-Admin-Token</code>.</p>
+      <input type="password" id="token-input" placeholder="token" autocomplete="off" spellcheck="false">
+      <div id="token-error"></div>
+      <footer>
+        <button id="btn-cancel-token" class="secondary">Annuler</button>
+        <button id="btn-save-token">Enregistrer</button>
+      </footer>
+    </article>
+  </dialog>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const TOKEN_KEY = 'hermes_admin_token';
+      const THEME_KEY = 'hermes_admin_theme';
+
+      const MDI = {
+        check:        'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z',
+        'check-circle':'M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M11,16.5L18,9.5L16.59,8.09L11,13.67L7.91,10.59L6.5,12L11,16.5Z',
+        alert:        'M13,14H11V9H13M13,18H11V16H13M1,21H23L12,2L1,21Z',
+        'clock-outline':'M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z',
+        'help-circle':'M15.07,11.25L14.17,12.17C13.45,12.89 13,13.5 13,15H11V14.5C11,13.39 11.45,12.39 12.17,11.67L13.41,10.41C13.78,10.05 14,9.55 14,9C14,7.89 13.1,7 12,7A2,2 0 0,0 10,9H8A4,4 0 0,1 12,5A4,4 0 0,1 16,9C16,9.88 15.64,10.67 15.07,11.25M13,19H11V17H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z',
+        refresh:      'M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z',
+        delete:       'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z',
+        download:     'M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z',
+        magnify:      'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z',
+        close:        'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z',
+        'chevron-down':'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z',
+        'map-marker-outline':'M12,6A3,3 0 0,0 9,9A3,3 0 0,0 12,12A3,3 0 0,0 15,9A3,3 0 0,0 12,6M12,2C16.42,2 20,5.58 20,10C20,16 12,22 12,22C12,22 4,16 4,10C4,5.58 7.58,2 12,2Z',
+        'checkbox-blank-outline':'M19,3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3M19,19H5V5H19V19Z',
+      };
+
+      function mdi(name, size) {
+        const path = MDI[name];
+        if (!path) {
+          console.warn('MDI icon inconnu :', name);
+          return '';
+        }
+        size = size || 16;
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg>`;
+      }
+
+      const overlay      = document.getElementById('token-overlay');
+      const dialog       = document.getElementById('token-dialog');
+      const tokenInput   = document.getElementById('token-input');
+      const tokenError   = document.getElementById('token-error');
+      const tokenStatus  = document.getElementById('token-status');
+
+      function getToken()   { return localStorage.getItem(TOKEN_KEY); }
+      function setToken(t)  { localStorage.setItem(TOKEN_KEY, t); }
+      function clearToken() { localStorage.removeItem(TOKEN_KEY); }
+      function authHeaders() {
+        const t = getToken();
+        return t ? { 'X-Admin-Token': t } : {};
+      }
+
+      function refreshTokenStatus() {
+        const ok = !!getToken();
+        tokenStatus.textContent = ok ? 'Token configuré' : 'Token absent';
+        tokenStatus.classList.toggle('is-ok', ok);
+        tokenStatus.classList.toggle('is-ko', !ok);
+        overlay.hidden = ok;
+      }
+
+      function openTokenModal() {
+        tokenInput.value = '';
+        tokenError.textContent = '';
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        else dialog.setAttribute('open', '');
+        setTimeout(() => tokenInput.focus(), 50);
+      }
+
+      function closeTokenModal() {
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.removeAttribute('open');
+      }
+
+      const btnTheme = document.getElementById('btn-theme');
+      const iconTheme = document.getElementById('icon-theme');
+      const SUN_PATH = 'M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,2L14.39,5.42C13.65,5.15 12.84,5 12,5C11.16,5 10.35,5.15 9.61,5.42L12,2M3.34,7L7.5,6.65C6.9,7.16 6.36,7.78 5.94,8.5C5.5,9.24 5.25,10 5.11,10.79L3.34,7M20.65,7L18.88,10.79C18.74,10 18.47,9.23 18.05,8.5C17.63,7.78 17.1,7.15 16.5,6.64L20.65,7M12.71,20.8L10.32,17.36C11.05,17.63 11.86,17.8 12.7,17.8C13.54,17.8 14.35,17.63 15.09,17.36L12.71,20.8M3.34,17L5.11,13.21C5.25,14 5.5,14.76 5.94,15.5C6.36,16.22 6.9,16.84 7.5,17.35L3.34,17M20.65,17L16.5,17.35C17.1,16.84 17.63,16.22 18.05,15.5C18.47,14.76 18.74,14 18.88,13.21L20.65,17Z';
+      const MOON_PATH = 'M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95Z';
+      const AUTO_PATH = 'M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A9,9 0 0,0 21,12A9,9 0 0,0 12,3M12,5A7,7 0 0,1 19,12A7,7 0 0,1 12,19V5Z';
+
+      function getTheme() { return localStorage.getItem(THEME_KEY) || 'auto'; }
+      function applyTheme(theme) {
+        if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
+        else document.documentElement.setAttribute('data-theme', theme);
+        const pathEl = iconTheme.querySelector('path');
+        if (theme === 'light') { pathEl.setAttribute('d', SUN_PATH); btnTheme.title = 'Thème : clair'; }
+        else if (theme === 'dark') { pathEl.setAttribute('d', MOON_PATH); btnTheme.title = 'Thème : sombre'; }
+        else { pathEl.setAttribute('d', AUTO_PATH); btnTheme.title = 'Thème : auto'; }
+      }
+      function cycleTheme() {
+        const order = ['auto', 'light', 'dark'];
+        const cur = getTheme();
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        localStorage.setItem(THEME_KEY, next);
+        applyTheme(next);
+      }
+
+      applyTheme(getTheme());
+
+      document.getElementById('btn-change-token').addEventListener('click', openTokenModal);
+      document.getElementById('btn-open-token').addEventListener('click', openTokenModal);
+      document.getElementById('btn-close-token').addEventListener('click', closeTokenModal);
+      document.getElementById('btn-cancel-token').addEventListener('click', closeTokenModal);
+      document.getElementById('btn-save-token').addEventListener('click', () => {
+        const t = tokenInput.value.trim();
+        if (!t) { tokenError.textContent = 'Token vide'; return; }
+        setToken(t);
+        refreshTokenStatus();
+        closeTokenModal();
+        window.dispatchEvent(new CustomEvent('hermes:token-changed'));
+        window.location.reload();
+      });
+      document.getElementById('btn-logout').addEventListener('click', () => {
+        if (!confirm('Se déconnecter ? Le token sera effacé de ce navigateur.')) return;
+        clearToken();
+        refreshTokenStatus();
+        window.location.reload();
+      });
+      btnTheme.addEventListener('click', cycleTheme);
+
+      refreshTokenStatus();
+
+      window.hermesAdmin = {
+        showTokenForm: openTokenModal,
+        showMain: () => { overlay.hidden = true; },
+        getToken,
+        setToken,
+        clearToken,
+        authHeaders,
+        openTokenModal,
+        closeTokenModal,
+        refreshTokenStatus,
+        getTheme,
+        applyTheme,
+        cycleTheme,
+        mdi,
+      };
+    })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
+

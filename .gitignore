@@ -1,0 +1,66 @@
+# Secrets locaux et identités
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ecdsa
+id_ed25519
+known_hosts
+authorized_keys
+user-data
+user-data-*
+autoinstall-user-data
+*secret*
+*credentials*
+
+# Anciennes notes d'installation pouvant contenir des configurations sensibles
+/Installations\ Tous\ les\ \ fichiers/
+/installation\ manuelle.md
+
+# Configuration et payloads Hermes contenant des secrets
+installation_v3/payload/*.tar.gz
+installation_v3/payload/SHA256SUMS
+installation_v3/payload/backup-*/
+bundle-backups/
+
+# Archives et artefacts reproductibles
+*.tar.gz
+*.tar.gz.sha256
+installation_v3.before-*
+
+# Sauvegardes locales de déploiement
+deploy-backups/
+
+# Scripts de déploiement générés
+deploy-communes-production.sh
+deploy-hermes-extract-communes-production.sh
+deploy-hermes-v*.sh
+deploy-hermesdesk-*.sh
+
+# Fichiers éditeurs invalides
+hermes-api-work/app/=
+hermes-api-work/app/main.py.20*
+
+# Anciennes versions locales du code
+*.bak
+*.bak-*
+*.bak.*
+*.bck
+*.bck.*
+*.broken*
+
+# Caches et fichiers d'exécution
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+
+# macOS
+.DS_Store
+._*
