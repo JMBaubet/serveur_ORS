@@ -116,6 +116,18 @@ def test_filtre_admin_levels_source():
     ]
 
 
+def test_filtre_features_administratives_sans_nom():
+    features = [
+        _feature("Commune", box(0, 0, 1, 1)),
+        _feature(None, box(1, 1, 2, 2), feature_id=123),
+        _feature("   ", box(2, 2, 3, 3), feature_id=456),
+    ]
+
+    filtered = communes_extract.filter_source_features(features)
+
+    assert [f["properties"]["name"] for f in filtered] == ["Commune"]
+
+
 def _write_manifest(dataset_dir: Path, **extra):
     dataset_dir.mkdir(parents=True)
     (dataset_dir / "manifest.json").write_text(json.dumps({
@@ -258,6 +270,70 @@ def test_build_ecrit_atomiquement_featurecollection(
     assert shape(result["features"][0]["geometry"]).bounds == pytest.approx(
         (5, 0, 10, 10)
     )
+
+
+def test_build_dedoublonne_les_pbf_regionaux_avant_export(
+    tmp_path, monkeypatch,
+):
+    datasets = tmp_path / "datasets"
+    pbf_dir = tmp_path / "pbf"
+    polygons = tmp_path / "polygons"
+    dataset = datasets / "ds"
+    for path in (pbf_dir, polygons):
+        path.mkdir()
+    _write_manifest(dataset, regions=["region-a", "region-b"])
+    (pbf_dir / "regions.json").write_text(json.dumps({
+        "region-a": {"bbox": [0, 0, 5, 10]},
+        "region-b": {"bbox": [5, 0, 10, 10]},
+    }))
+    for region in ("region-a", "region-b"):
+        (pbf_dir / f"{region}.osm.pbf").write_bytes(b"regional")
+    (pbf_dir / "region-a.poly").write_text(
+        "region-a\n1\n0 0\n5 0\n5 10\n0 10\nEND\nEND\n",
+        encoding="utf-8",
+    )
+    (pbf_dir / "region-b.poly").write_text(
+        "region-b\n1\n5 0\n10 0\n10 10\n5 10\nEND\nEND\n",
+        encoding="utf-8",
+    )
+
+    commands = []
+
+    def fake_run(command, step):
+        commands.append(command)
+        output = Path(command[command.index("-o") + 1])
+        if "merge" in command:
+            output.write_bytes(b"merged")
+        elif "time-filter" in command:
+            assert Path(command[2]).name == "regions_raw.osm.pbf"
+            output.write_bytes(b"deduplicated")
+        elif "tags-filter" in command:
+            output.write_bytes(b"admin")
+        elif "export" in command:
+            output.write_text(json.dumps({
+                "type": "FeatureCollection",
+                "features": [
+                    _feature("Commune", box(0, 0, 10, 10)),
+                ],
+            }))
+        else:
+            raise AssertionError(command)
+
+    monkeypatch.setattr(communes_extract, "_run", fake_run)
+
+    communes_extract.build_communes_geojson(
+        "ds",
+        datasets_dir=datasets,
+        pbf_dir=pbf_dir,
+        polygons_dir=polygons,
+    )
+
+    operation_names = [
+        next(name for name in ("merge", "time-filter", "tags-filter", "export")
+             if name in command)
+        for command in commands
+    ]
+    assert operation_names == ["merge", "time-filter", "tags-filter", "export"]
 
 
 @pytest.mark.skipif(shutil.which("osmium") is None, reason="osmium absent")

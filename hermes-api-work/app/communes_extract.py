@@ -14,6 +14,7 @@ import os
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -111,12 +112,18 @@ def _feature_label(feature: dict) -> str:
 
 
 def filter_source_features(features: list[dict]) -> list[dict]:
-    """Filtre les niveaux administratifs et répare les géométries source."""
+    """Filtre les niveaux administratifs nommés et répare les géométries."""
     out: list[dict] = []
     for feature in features:
         props = feature.get("properties") or {}
         level = str(props.get("admin_level") or "").strip()
         if level not in ADMIN_LEVELS:
+            continue
+        if not str(props.get("name") or "").strip():
+            logger.debug(
+                "[aux] feature sans nom ignorée (id=%s)",
+                feature.get("id"),
+            )
             continue
         geometry_json = feature.get("geometry")
         if not geometry_json:
@@ -373,14 +380,33 @@ def build_communes_geojson(
         tmp = Path(tmpdir)
         combined_pbf = inputs.source_pbfs[0]
         if len(inputs.source_pbfs) > 1:
-            combined_pbf = tmp / "regions.osm.pbf"
+            raw_merged = tmp / "regions_raw.osm.pbf"
             _run(
                 [
                     osmium, "merge",
                     *[str(path) for path in inputs.source_pbfs],
-                    "-o", str(combined_pbf), "--overwrite",
+                    "-o", str(raw_merged), "--overwrite",
                 ],
                 "fusion des PBF régionaux",
+            )
+
+            # `osmium merge` conserve toutes les versions d'un objet. Si les
+            # PBF régionaux ont été téléchargés à des dates différentes, le
+            # fichier fusionné contient plusieurs versions du même objet, ce
+            # que `osmium export` refuse ("Node ID twice in input").
+            # `time-filter` ne garde que la version la plus récente à la date
+            # donnée, ce qui déduplique mécaniquement.
+            snapshot_ts = (
+                datetime.now(timezone.utc) + timedelta(days=1)
+            ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            combined_pbf = tmp / "regions.osm.pbf"
+            _run(
+                [
+                    osmium, "time-filter", str(raw_merged),
+                    snapshot_ts,
+                    "-o", str(combined_pbf), "--overwrite",
+                ],
+                "déduplication temporelle des PBF régionaux",
             )
 
         admin_pbf = tmp / "admin.osm.pbf"

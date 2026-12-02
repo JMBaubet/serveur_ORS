@@ -106,9 +106,10 @@ on_error() {
 trap on_error ERR
 
 # ---------------------------------------------------------------------------
-# Étape 0 : dédoublonnage de merged.osm.pbf si plusieurs versions du même objet
-# (indispensable : osmium tags-filter / extract échoue sur fichier multi-versions)
-# Idempotent : ne fait rien si le fichier est déjà plat.
+# Étape 0 : normalisation de merged.osm.pbf (tri et dédoublonnage si nécessaire)
+# (indispensable : osmium tags-filter / extract échoue sur fichier désordonné
+# ou contenant plusieurs versions d'un même objet)
+# Idempotent : ne fait rien si le fichier est déjà propre et ordonné.
 #
 # Le backup merged.osm.pbf.orig est conservé pendant tout le run comme filet
 # de sécurité, puis supprimé en fin de script si toutes les étapes ont réussi.
@@ -120,51 +121,89 @@ if ! FILEINFO=$(osmium fileinfo -e "$PBF" 2>&1); then
     echo "[aux] ERREUR: osmium fileinfo a échoué: $FILEINFO" >&2
     state_write pbf failed
     exit 1
-elif grep -q 'Multiple versions of same object: yes' <<<"$FILEINFO"; then
-    LAST_TS=$(awk '/^[[:space:]]*Last:/{print $2; exit}' <<<"$FILEINFO")
-    if [[ -z "$LAST_TS" ]]; then
-        echo "[aux] ERREUR: doublons détectés mais timestamp introuvable" >&2
-        state_write pbf failed
-        exit 1
-    fi
-
-    # Dernière timestamp + 1 seconde (rollover géré via epoch UTC)
-    LAST_EPOCH=$(date -u -d "$LAST_TS" +%s)
-    TARGET_TS=$(date -u -d "@$((LAST_EPOCH + 1))" +%Y-%m-%dT%H:%M:%SZ)
-
-    log "dédoublonnage merged.osm.pbf via osmium time-filter (last=$LAST_TS, target=$TARGET_TS)"
-
-    FLAT="$DATASET/merged_flat.osm.pbf"
-    BACKUP="$PBF.orig"
-
-    if ! osmium time-filter --overwrite -o "$FLAT" "$PBF" "$TARGET_TS"; then
-        rm -f "$FLAT"
-        echo "[aux] ERREUR: osmium time-filter a échoué" >&2
-        state_write pbf failed
-        exit 1
-    fi
-
-    # Vérification post-opération : le fichier produit doit être propre
-    FLAT_INFO=$(osmium fileinfo -e "$FLAT" 2>&1 || true)
-    if grep -q 'Multiple versions of same object: yes' <<<"$FLAT_INFO"; then
-        rm -f "$FLAT"
-        echo "[aux] ERREUR: time-filter n'a pas produit un fichier propre" >&2
-        state_write pbf failed
-        exit 1
-    fi
-
-    # Backup unique de l'original dirty, puis remplacement atomique.
-    # Le backup est mémorisé pour être supprimé en fin de script si succès.
-    if [[ ! -f "$BACKUP" ]]; then
-        mv "$PBF" "$BACKUP"
-        BACKUP_TO_CLEAN="$BACKUP"
-    else
-        rm -f "$PBF"
-    fi
-    mv "$FLAT" "$PBF"
-    log "merged.osm.pbf dédoublonné (backup: $(basename "$BACKUP"))"
 else
-    log "merged.osm.pbf déjà propre (pas de doublons)"
+    HAS_MULTIPLE_VERSIONS=0
+    IS_UNORDERED=0
+    grep -q 'Multiple versions of same object: yes' <<<"$FILEINFO" \
+        && HAS_MULTIPLE_VERSIONS=1
+    if ! grep -q 'Objects ordered (by type and id): yes' <<<"$FILEINFO"; then
+        IS_UNORDERED=1
+    fi
+
+    if [[ $HAS_MULTIPLE_VERSIONS -eq 1 ]] || [[ $IS_UNORDERED -eq 1 ]]; then
+        SORTED="$DATASET/merged_sorted.osm.pbf"
+        FLAT="$DATASET/merged_flat.osm.pbf"
+        BACKUP="$PBF.orig"
+        PBF_INPUT="$PBF"
+        NORMALIZED=""
+
+        if [[ $IS_UNORDERED -eq 1 ]]; then
+            log "tri merged.osm.pbf via osmium sort"
+            if ! osmium sort "$PBF_INPUT" -o "$SORTED" --overwrite; then
+                rm -f "$SORTED"
+                echo "[aux] ERREUR: osmium sort a échoué" >&2
+                state_write pbf failed
+                exit 1
+            fi
+            PBF_INPUT="$SORTED"
+        fi
+
+        if [[ $HAS_MULTIPLE_VERSIONS -eq 1 ]]; then
+            LAST_TS=$(
+                awk '/^[[:space:]]*Last:/{print $2; exit}' <<<"$FILEINFO"
+            )
+            if [[ -z "$LAST_TS" ]]; then
+                rm -f "$SORTED"
+                echo "[aux] ERREUR: doublons détectés mais timestamp introuvable" >&2
+                state_write pbf failed
+                exit 1
+            fi
+
+            # Dernière timestamp + 1 seconde (rollover géré via epoch UTC).
+            LAST_EPOCH=$(date -u -d "$LAST_TS" +%s)
+            TARGET_TS=$(
+                date -u -d "@$((LAST_EPOCH + 1))" +%Y-%m-%dT%H:%M:%SZ
+            )
+            log "dédoublonnage merged.osm.pbf via osmium time-filter (last=$LAST_TS, target=$TARGET_TS)"
+
+            if ! osmium time-filter \
+                --overwrite -o "$FLAT" "$PBF_INPUT" "$TARGET_TS"; then
+                rm -f "$SORTED" "$FLAT"
+                echo "[aux] ERREUR: osmium time-filter a échoué" >&2
+                state_write pbf failed
+                exit 1
+            fi
+            NORMALIZED="$FLAT"
+        else
+            NORMALIZED="$SORTED"
+        fi
+
+        # Le fichier remplaçant merged.osm.pbf doit être à la fois ordonné et
+        # sans versions multiples, sinon les étapes osmium suivantes échouent.
+        NORMALIZED_INFO=$(osmium fileinfo -e "$NORMALIZED" 2>&1 || true)
+        if ! grep -q 'Objects ordered (by type and id): yes' \
+            <<<"$NORMALIZED_INFO" \
+            || grep -q 'Multiple versions of same object: yes' \
+            <<<"$NORMALIZED_INFO"; then
+            rm -f "$SORTED" "$FLAT"
+            echo "[aux] ERREUR: normalisation PBF incomplète" >&2
+            state_write pbf failed
+            exit 1
+        fi
+
+        # Backup unique de l'original, puis remplacement atomique.
+        if [[ ! -f "$BACKUP" ]]; then
+            mv "$PBF" "$BACKUP"
+            BACKUP_TO_CLEAN="$BACKUP"
+        else
+            rm -f "$PBF"
+        fi
+        mv "$NORMALIZED" "$PBF"
+        rm -f "$SORTED"
+        log "merged.osm.pbf normalisé (backup: $(basename "$BACKUP"))"
+    else
+        log "merged.osm.pbf déjà propre et ordonné"
+    fi
 fi
 if ! state_is_ready pbf; then
     state_write pbf ready
